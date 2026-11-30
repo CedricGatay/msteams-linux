@@ -177,6 +177,10 @@
       try {
         await ready.catch(function () {});
         if (this._closed) return;
+        // The cached state goes stale when the user allows notifications in
+        // System Settings while the window stays hidden (no focus refresh).
+        if (permission !== "granted") await permissionInvoke(false).then(setPermission).catch(function () {});
+        if (this._closed) return;
         if (permission !== "granted") throw new Error("Native notifications are not permitted");
         this._submitted = true;
         trace.send_attempts++;
@@ -205,9 +209,11 @@
       this._closed = true;
       trace.closed++;
       mark("closed");
-      // Teams expires its in-app UI after ~5s. Do not withdraw an already
-      // submitted foreground banner before macOS has had time to present it.
-      this._nativeRetained = this._foreground && this._submitted && !this._disposed;
+      // Teams closes browser toasts on its own timers (in-app expiry, queue
+      // priority). Withdrawing an already submitted native request can cancel
+      // a banner macOS has not presented yet, or erase it from Notification
+      // Center seconds later. Close is logical only; macOS owns dismissal.
+      this._nativeRetained = this._submitted && !this._disposed;
       if (this._nativeRetained) {
         trace.retained_after_close++;
         mark("native_retained");

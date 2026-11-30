@@ -375,6 +375,17 @@ fn create_window<R: Runtime>(
         builder
     };
 
+    // WKWebView defaults to suspending inactive views: once the window is
+    // closed to the tray, minimized or fully occluded, Teams' JavaScript stops
+    // and incoming messages produce no notification until the window returns.
+    // Keep the main messaging page running (macOS 14+; ignored on older).
+    #[cfg(target_os = "macos")]
+    let builder = if matches!(kind, WindowKind::Main) {
+        builder.background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
+    } else {
+        builder
+    };
+
     // WebKit requires a returned popup to use its supplied configuration,
     // including the related opener and the exact website data store. Selecting
     // the same profile UUID on a fresh configuration is NOT sufficient and can

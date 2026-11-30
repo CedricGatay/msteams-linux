@@ -6,7 +6,8 @@ use objc2::{
 };
 use objc2_app_kit::NSAlert;
 use objc2_foundation::{
-    MainThreadMarker, NSArray, NSBundle, NSError, NSObject, NSObjectProtocol, NSString,
+    MainThreadMarker, NSActivityOptions, NSArray, NSBundle, NSError, NSObject, NSObjectProtocol,
+    NSProcessInfo, NSString,
 };
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification,
@@ -75,8 +76,29 @@ define_class!(
 unsafe impl Send for NotificationDelegate {}
 unsafe impl Sync for NotificationDelegate {}
 
+/// Opaque App Nap opt-out token; the activity ends when it is released.
+struct ActivityToken(#[allow(dead_code)] Retained<ProtocolObject<dyn NSObjectProtocol>>);
+// SAFETY: the token is only retained (never messaged) and NSProcessInfo
+// activity tokens may be released from any thread.
+unsafe impl Send for ActivityToken {}
+unsafe impl Sync for ActivityToken {}
+
+/// App Nap coalesces timers and delays IPC/main-thread work of a hidden
+/// window, so an incoming Teams message could reach macOS late or in bursts.
+/// Opt out while still allowing idle system sleep.
+fn begin_no_app_nap_activity() -> ActivityToken {
+    let reason = NSString::from_str("Deliver incoming message notifications promptly");
+    ActivityToken(
+        NSProcessInfo::processInfo().beginActivityWithOptions_reason(
+            NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
+            &reason,
+        ),
+    )
+}
+
 pub struct NativeNotifications {
     _delegate: Retained<NotificationDelegate>,
+    _activity: ActivityToken,
 }
 impl NativeNotifications {
     pub fn new(on_click: impl Fn(String) + Send + Sync + 'static) -> Self {
@@ -91,6 +113,7 @@ impl NativeNotifications {
         }
         Self {
             _delegate: delegate,
+            _activity: begin_no_app_nap_activity(),
         }
     }
 }

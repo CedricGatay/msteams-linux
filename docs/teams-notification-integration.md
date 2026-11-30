@@ -129,8 +129,10 @@ For adapted foreground notifications only, a close after submission now emits
 Teams' logical close event exactly once but leaves native dismissal to macOS.
 Click/activation routing survives that logical close. The registry remains
 bounded to 256 entries; evicted/stale notifications still bring the app forward
-but cannot invoke a discarded page callback. Normal window/registration
-notifications still obey browser close semantics. Closing before submission,
+but cannot invoke a discarded page callback. The same logical-close rule now
+applies to every submitted window/registration notification too: Teams closes
+browser toasts on its own timers, which could cancel a not-yet-presented banner
+or erase it from Notification Center. Closing before submission,
 failed delivery, or adapter rollback uses forced native disposal, and old tagged
 instances cannot delete a newer replacement. Regression tests simulate delayed
 presentation and closure while acknowledgement is pending. The corrected live
@@ -143,6 +145,17 @@ Avoid global `document.hasFocus` spoofing, host/client-type spoofing,
 `Object.prototype` assignment traps, feature-flag overrides and generic ARIA
 alert scraping. Those approaches affect unrelated UI/presence behavior or can
 turn non-notification status messages into banners.
+
+## Background delivery
+
+WKWebView's default inactive scheduling policy suspends a view once its window
+is hidden (close-to-tray), minimized or occluded, so Teams stopped processing
+messages and no notification fired until the window returned. The main window
+now uses `BackgroundThrottlingPolicy::Disabled` (macOS 14+). The app process
+also holds an `NSProcessInfo` activity (`UserInitiatedAllowingIdleSystemSleep`)
+so App Nap does not coalesce IPC/timers; idle system sleep is still allowed.
+Delivery re-reads native permission when the cached page state is not granted,
+so allowing notifications in System Settings takes effect without refocusing.
 
 ## Latency observation
 

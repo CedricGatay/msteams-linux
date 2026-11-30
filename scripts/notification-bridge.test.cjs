@@ -107,7 +107,7 @@ test('native click invokes both onclick and EventTarget listeners', async () => 
   assert.equal(listenerClicks, 1);
 });
 
-test('close removes the native notification and prevents further clicks', async () => {
+test('page close after submission is logical only: the native banner is not withdrawn', async () => {
   const f = fixture();
   const notification = new f.window.Notification('Synthetic test');
   await notification._delivery;
@@ -116,10 +116,24 @@ test('close removes the native notification and prevents further clicks', async 
   notification.onclick = () => clicked++;
   notification.close();
   notification.close();
-  f.window.__msteamsNotificationClick(notification._id);
   assert.equal(closed, 1);
-  assert.equal(clicked, 0);
+  assert.equal(callsFor(f, 'close_notification').length, 0);
+  f.window.__msteamsNotificationClick(notification._id);
+  assert.equal(clicked, 1);
+  notification._discard();
   assert.equal(callsFor(f, 'close_notification').length, 1);
+  f.window.__msteamsNotificationClick(notification._id);
+  assert.equal(clicked, 1);
+});
+
+test('denied cached permission is re-read before failing delivery', async () => {
+  const f = fixture({permission: 'denied'});
+  await settle();
+  f.status.permission = 'granted'; // Allowed in System Settings while hidden.
+  const notification = new f.window.Notification('Synthetic test');
+  await notification._delivery;
+  assert.equal(callsFor(f, 'show_notification').length, 1);
+  assert.equal(f.window.Notification.permission, 'granted');
 });
 
 test('Teams foreground close is logical only: delayed native presentation and click routing survive', async () => {
@@ -179,7 +193,7 @@ test('discarding an old retained tagged notification cannot delete its replaceme
   assert.equal(closed, 1);
   assert.equal(callsFor(f, 'close_notification').length, 0);
   assert.equal(first._id, next._id);
-  next.close();
+  next._discard();
   assert.equal(callsFor(f, 'close_notification').length, 1);
 });
 
@@ -417,7 +431,7 @@ test('trace distinguishes permission failure from native delivery failure withou
     assert.equal(snapshot.failed, 1);
     assert.equal(snapshot.accepted, 0);
     assert.equal(snapshot.send_attempts, failPermission ? 0 : 1);
-    assert.equal(snapshot.permission_errors, failPermission ? 1 : 0);
+    assert.equal(snapshot.permission_errors, failPermission ? 2 : 0); // initial read + pre-delivery re-read
     assert.ok(!JSON.stringify(snapshot).includes('private'));
     assert.ok(!JSON.stringify(f.warnings).includes('private'));
   }
