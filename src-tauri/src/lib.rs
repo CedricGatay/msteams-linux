@@ -40,6 +40,8 @@ mod native_notifications;
 #[cfg(target_os = "macos")]
 mod notification_trace;
 #[cfg(target_os = "macos")]
+mod password_autofill;
+#[cfg(target_os = "macos")]
 mod screen_presence;
 mod session_diagnostics;
 #[cfg(target_os = "macos")]
@@ -1240,12 +1242,16 @@ pub fn run() {
             let tray_visibility_i = menu_bar::install(app.handle(), &menu, data_dir.clone())?;
             #[cfg(target_os = "macos")]
             let tray_visibility_event_i = tray_visibility_i.clone();
+            #[cfg(target_os = "macos")]
+            password_autofill::install(app.handle())?;
 
             // Application-wide dispatch: Help commands remain usable even when
             // the tray icon is hidden. Do not bind these actions to tray events.
             app.on_menu_event(move |app, event| match event.id.as_ref() {
                     #[cfg(target_os = "macos")]
                     menu_bar::RELOAD_ID => reload_main(app),
+                    #[cfg(target_os = "macos")]
+                    password_autofill::MENU_ID => password_autofill::show(app),
                     #[cfg(target_os = "macos")]
                     menu_bar::TRAY_ID => {
                         let state = app.state::<menu_bar::TrayVisibility>();

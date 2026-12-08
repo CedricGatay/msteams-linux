@@ -76,6 +76,19 @@ also displayed in its configuration screen. Its bundle identifier remains unchan
 The original artwork and regeneration instructions are in
 [`src-tauri/icons/generator/README.md`](src-tauri/icons/generator/README.md).
 
+### Password AutoFill
+
+**Edit > AutoFill Password…** (Option-Command-P) opens the macOS Passwords
+AutoFill panel for the focused sign-in field, the same panel as right-click >
+AutoFill > Passwords…. macOS performs the fill; the app never reads or stores
+credentials. The panel's action is not public AppKit API: if a future macOS
+removes it, the shortcut falls back to the context menu at the cursor.
+
+One press covers a whole sign-in page: after each value is inserted, the next
+empty field of the same form is focused and the panel opens again, until no
+empty field is left (for example password, then verification code). Picking
+nothing or switching windows stops the chain. Press Return to submit as usual.
+
 Shared runtime features include navigation, authentication popups, file drops,
 zoom, session restoration and the standard web-notification bridge. Teams-specific
 foreground notifications, presence adaptation and automatic media prompts are
