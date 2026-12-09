@@ -32,8 +32,15 @@ const ACCELERATOR: &str = "CmdOrCtrl+Alt+P";
 const CHAIN_TIMEOUT: Duration = Duration::from_secs(90);
 /// Lets WebKit apply the inserted text before the next field is chosen.
 const INSERT_SETTLE: Duration = Duration::from_millis(250);
+/// The panel runs in another process: wait this long, polling, for an app
+/// window to become key again after it closes.
+const REFOCUS_TIMEOUT: Duration = Duration::from_secs(3);
+const REFOCUS_POLL: Duration = Duration::from_millis(100);
 /// Lets AppKit pick up the newly focused field before the panel reopens.
 const FOCUS_SETTLE: Duration = Duration::from_millis(300);
+/// AppKit applies a field refresh asynchronously; opening the panel before it
+/// lands shows the previous field's state, whose search does not work.
+const REFRESH_SETTLE: Duration = Duration::from_millis(250);
 
 /// Focuses the next empty, visible, editable text field after the focused one
 /// in its form (or document). Returns "next", "done" or "none". Values are only
@@ -60,9 +67,15 @@ const FOCUS_NEXT_JS: &str = r#"(function () {
 })()"#;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
-/// Window label and start time of the active chain.
-static CHAIN: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+/// Start time of the active chain; `None` when no chain is running.
+static CHAIN: Mutex<Option<Instant>> = Mutex::new(None);
 static ORIGINAL_PERFORM: OnceLock<Imp> = OnceLock::new();
+
+fn debug(message: impl FnOnce() -> String) {
+    if std::env::var_os("MSTEAMS_DEBUG").is_some() {
+        eprintln!("[msteams] autofill: {}", message());
+    }
+}
 
 type PerformTextOperations =
     unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject, *mut AnyObject);
@@ -102,15 +115,10 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     ])
 }
 
-/// Menu handler: starts a chain on the focused window and opens the panel.
-pub fn show(app: &AppHandle) {
-    let window = app
-        .webview_windows()
-        .into_values()
-        .find(|window| window.is_focused().unwrap_or(false));
-    if let Ok(mut chain) = CHAIN.lock() {
-        *chain = window.map(|window| (window.label().to_owned(), Instant::now()));
-    }
+/// Menu handler: starts a chain and opens the panel.
+pub fn show() {
+    start_chain();
+    debug(|| format!("shortcut; insertion observer installed: {}", ORIGINAL_PERFORM.get().is_some()));
     open_panel();
 }
 
@@ -119,8 +127,15 @@ fn open_panel() {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
+    refresh_focused_field(&NSApplication::sharedApplication(mtm));
+    after(REFRESH_SETTLE, |_| send_panel_action());
+}
+
+fn send_panel_action() {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
     let app = NSApplication::sharedApplication(mtm);
-    refresh_focused_field(&app);
     for action in [sel!(_handleInsertFromPasswordsCommand:), sel!(showContextMenuForSelection:)] {
         let handled: bool = unsafe {
             msg_send![&*app, sendAction: action, to: None::<&AnyObject>, from: None::<&AnyObject>]
@@ -196,7 +211,9 @@ unsafe extern "C-unwind" fn perform_text_operations(
         let original = std::mem::transmute::<Imp, PerformTextOperations>(*original);
         original(this, cmd, operations, handler);
     }
-    if is_autofill_insertion(operations) {
+    let autofill = is_autofill_insertion(operations);
+    debug(|| format!("text operations received; AutoFill insertion: {autofill}"));
+    if autofill {
         schedule_next_field();
     }
 }
@@ -212,13 +229,22 @@ fn is_autofill_insertion(operations: *mut AnyObject) -> bool {
     }
 }
 
-fn active_chain_window() -> Option<String> {
-    let chain = CHAIN.lock().ok()?;
-    let (label, started) = chain.as_ref()?;
-    (started.elapsed() < CHAIN_TIMEOUT).then(|| label.clone())
+fn start_chain() {
+    if let Ok(mut chain) = CHAIN.lock() {
+        *chain = Some(Instant::now());
+    }
 }
 
-fn end_chain() {
+fn chain_active() -> bool {
+    CHAIN
+        .lock()
+        .ok()
+        .and_then(|chain| *chain)
+        .is_some_and(|started| started.elapsed() < CHAIN_TIMEOUT)
+}
+
+fn end_chain(reason: &str) {
+    debug(|| format!("chain ended: {reason}"));
     if let Ok(mut chain) = CHAIN.lock() {
         *chain = None;
     }
@@ -234,42 +260,64 @@ fn after(delay: Duration, task: impl FnOnce(&AppHandle) + Send + 'static) {
     });
 }
 
-fn schedule_next_field() {
-    let Some(label) = active_chain_window() else {
-        return;
-    };
-    after(INSERT_SETTLE, move |app| {
-        let Some(window) = app.get_webview_window(&label) else {
-            return end_chain();
-        };
-        if !window.is_focused().unwrap_or(false) {
-            return end_chain();
-        }
-        focus_next_field(window, label);
-    });
+fn focused_window(app: &AppHandle) -> Option<WebviewWindow> {
+    app.webview_windows()
+        .into_values()
+        .find(|window| window.is_focused().unwrap_or(false))
 }
 
-fn focus_next_field(window: WebviewWindow, label: String) {
+fn schedule_next_field() {
+    debug(|| format!("AutoFill insertion; chain active: {}", chain_active()));
+    if chain_active() {
+        after(INSERT_SETTLE, |app| wait_for_window(app, Instant::now()));
+    }
+}
+
+/// Continues once an app window is key again (the panel had the focus).
+fn wait_for_window(app: &AppHandle, since: Instant) {
+    if !chain_active() {
+        return;
+    }
+    match focused_window(app) {
+        Some(window) => focus_next_field(window),
+        None if since.elapsed() < REFOCUS_TIMEOUT => {
+            after(REFOCUS_POLL, move |app| wait_for_window(app, since))
+        }
+        None => end_chain("no app window regained focus"),
+    }
+}
+
+fn focus_next_field(window: WebviewWindow) {
+    let label = window.label().to_owned();
+    debug(|| format!("looking for the next field in window {label}"));
     let evaluated = window.eval_with_callback(FOCUS_NEXT_JS, move |result| {
+        debug(|| format!("next field result: {result}"));
         if result.trim() != "\"next\"" {
-            return end_chain();
+            return end_chain("no empty field left");
         }
-        if let Ok(mut chain) = CHAIN.lock() {
-            *chain = Some((label.clone(), Instant::now()));
-        }
+        start_chain();
         let label = label.clone();
-        after(FOCUS_SETTLE, move |app| {
-            let focused = app
-                .get_webview_window(&label)
-                .is_some_and(|window| window.is_focused().unwrap_or(false));
-            if focused && active_chain_window().as_deref() == Some(label.as_str()) {
-                open_panel();
-            } else {
-                end_chain();
-            }
-        });
+        after(FOCUS_SETTLE, move |app| reopen_panel(app, label, Instant::now()));
     });
     if evaluated.is_err() {
-        end_chain();
+        end_chain("script evaluation failed");
+    }
+}
+
+/// Reopens the panel once the window that received the focus move is key.
+fn reopen_panel(app: &AppHandle, label: String, since: Instant) {
+    if !chain_active() {
+        return;
+    }
+    let focused = app
+        .get_webview_window(&label)
+        .is_some_and(|window| window.is_focused().unwrap_or(false));
+    if focused {
+        debug(|| "reopening the panel".into());
+        open_panel();
+    } else if since.elapsed() < REFOCUS_TIMEOUT {
+        after(REFOCUS_POLL, move |app| reopen_panel(app, label, since));
+    } else {
+        end_chain("window did not regain focus before reopening");
     }
 }
