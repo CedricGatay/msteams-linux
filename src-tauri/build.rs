@@ -9,6 +9,7 @@ fn main() {
             "zoom_teams",
             "media_permission_status",
             "screen_presence_status",
+            "incoming_call",
             "configurator_status",
             "configurator_open_file",
             "configurator_export",

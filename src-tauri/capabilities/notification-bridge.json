@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "notification-bridge",
-  "description": "Main Teams integrations: notifications, zoom and read-only media/screen-policy state. Screen state is redacted when the policy is disabled. Never authentication popups.",
+  "description": "Main Teams integrations: notifications, incoming-call alerts, zoom and read-only media/screen-policy state. Screen state is redacted when the policy is disabled. Never authentication popups.",
   "windows": ["main"],
   "permissions": [
     "allow-show-notification",
@@ -10,7 +10,8 @@
     "allow-foreground-notifications-enabled",
     "allow-zoom-teams",
     "allow-media-permission-status",
-    "allow-screen-presence-status"
+    "allow-screen-presence-status",
+    "allow-incoming-call"
   ],
   "remote": {
     "urls": [

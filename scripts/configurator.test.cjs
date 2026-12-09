@@ -114,7 +114,7 @@ test('icon buttons are disabled with no configuration selected', async () => {
 
 test('Teams-specific page adapters are gated but shared notification and zoom scripts remain available', () => {
   const runtime = fs.readFileSync(path.join(__dirname, '../src-tauri/src/lib.rs'), 'utf8');
-  for (const script of ['teams-foreground-adapter.js', 'media-permissions.js', 'screen-presence.js']) {
+  for (const script of ['teams-foreground-adapter.js', 'incoming-calls.js', 'media-permissions.js', 'screen-presence.js']) {
     const injection = runtime.indexOf('include_str!("' + script + '")');
     assert.ok(injection > 0);
     const before = runtime.slice(runtime.lastIndexOf('let builder =', injection), injection);
@@ -126,7 +126,7 @@ test('Teams-specific page adapters are gated but shared notification and zoom sc
 
 test('Teams-only native inspection is guarded and Office does not start a screen observer', () => {
   const runtime = fs.readFileSync(path.join(__dirname, '../src-tauri/src/lib.rs'), 'utf8');
-  for (const command of ['screen_presence_status', 'media_permission_status', 'foreground_notifications_enabled']) {
+  for (const command of ['screen_presence_status', 'media_permission_status', 'foreground_notifications_enabled', 'incoming_call']) {
     const start = runtime.indexOf('fn ' + command + '(');
     const body = runtime.slice(start, runtime.indexOf('\n}', start));
     assert.match(body, /require_teams_window\(&window\)\?/);

@@ -50,6 +50,7 @@ impl Application {
                 "allow-foreground-notifications-enabled",
                 "allow-media-permission-status",
                 "allow-screen-presence-status",
+                "allow-incoming-call",
             ]);
         }
         permissions
@@ -742,6 +743,7 @@ mod tests {
                 "allow-foreground-notifications-enabled",
                 "allow-media-permission-status",
                 "allow-screen-presence-status",
+                "allow-incoming-call",
             ] {
                 assert_eq!(
                     permissions.contains(&restricted),

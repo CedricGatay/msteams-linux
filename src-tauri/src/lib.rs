@@ -32,6 +32,8 @@ mod dock_badge;
 #[cfg(target_os = "macos")]
 mod foreground_notifications;
 #[cfg(target_os = "macos")]
+mod incoming_call;
+#[cfg(target_os = "macos")]
 mod media_permissions;
 #[cfg(target_os = "macos")]
 mod menu_bar;
@@ -430,6 +432,7 @@ fn create_window<R: Runtime>(
             builder
                 .initialization_script("window.__msteamsHasNativeMediaStatus = true;")
                 .initialization_script(include_str!("teams-foreground-adapter.js"))
+                .initialization_script(include_str!("incoming-calls.js"))
         } else {
             builder
         };
@@ -892,6 +895,22 @@ fn screen_presence_status(
     Ok(app.state::<screen_presence::ScreenPresence>().snapshot())
 }
 
+/// Called by the injected incoming-call observer when a Teams call starts or
+/// stops ringing.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn incoming_call(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: String,
+    caller: Option<String>,
+) -> Result<(), String> {
+    require_teams_window(&window)?;
+    let state = incoming_call::CallState::parse(&state, caller).ok_or("Invalid call state")?;
+    incoming_call::apply(&app, state).await;
+    Ok(())
+}
+
 #[cfg(target_os = "macos")]
 #[tauri::command]
 fn media_permission_status(window: WebviewWindow) -> Result<media_permissions::Status, String> {
@@ -1094,6 +1113,8 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             screen_presence_status,
             #[cfg(target_os = "macos")]
+            incoming_call,
+            #[cfg(target_os = "macos")]
             configurator::configurator_status,
             #[cfg(target_os = "macos")]
             configurator::configurator_open_file,
@@ -1251,7 +1272,7 @@ pub fn run() {
                     #[cfg(target_os = "macos")]
                     menu_bar::RELOAD_ID => reload_main(app),
                     #[cfg(target_os = "macos")]
-                    password_autofill::MENU_ID => password_autofill::show(app),
+                    password_autofill::MENU_ID => password_autofill::show(),
                     #[cfg(target_os = "macos")]
                     menu_bar::TRAY_ID => {
                         let state = app.state::<menu_bar::TrayVisibility>();

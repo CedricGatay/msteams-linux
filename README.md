@@ -89,10 +89,26 @@ empty field of the same form is focused and the panel opens again, until no
 empty field is left (for example password, then verification code). Picking
 nothing or switching windows stops the chain. Press Return to submit as usual.
 
+### Incoming Teams calls
+
+Teams rings through an in-app toast that is easy to miss when its window is
+hidden or covered. While a call rings, the Teams app now:
+
+- shows a native notification naming the caller, with sound (click it to open Teams);
+- bounces its Dock icon until you switch to it;
+- shows its window floating above other apps, including when hidden to the tray,
+  without taking keyboard focus from the app you are typing in.
+
+Everything is withdrawn once the call is answered, declined or missed (after at
+most 90 seconds). Detection observes Teams' internal ringing-toast command, not
+rendered text; only the caller's display name leaves the page, and nothing is
+logged. A Teams client update can change that internal command, in which case
+calls simply ring as before.
+
 Shared runtime features include navigation, authentication popups, file drops,
 zoom, session restoration and the standard web-notification bridge. Teams-specific
-foreground notifications, presence adaptation and automatic media prompts are
-only enabled in Teams. Non-Teams services' `navigator.setAppBadge`/`clearAppBadge` calls
+foreground notifications, incoming-call alerts, presence adaptation and automatic
+media prompts are only enabled in Teams. Non-Teams services' `navigator.setAppBadge`/`clearAppBadge` calls
 set the unread badge; if unused, a leading `(N)` or `(N+)` title count is the fallback.
 Mail notifications are not counted as unread messages. Focusing Outlook does not
 clear a reported unread count. Zero clears the badge; both tray and Dock display
